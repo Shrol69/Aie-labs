@@ -1,0 +1,106 @@
+#Ayush Gaykar - 20220802255
+# -*- coding: utf-8 -*-
+# Applying Differential Privacy to Aggregate Queries (Laplace Mechanism)
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# ------------------------------------------------------
+# 1. LOAD DATASET (User: download any CSV with numeric column)
+# Example: "adult.csv" or any dataset with an "age" column
+# ------------------------------------------------------
+df = pd.read_csv("adult.csv")   # replace with your dataset
+
+# Choose attribute and predicate
+attribute = "age"
+predicate = df["age"] > 30     # example predicate for count query
+
+# Privacy settings
+epsilons = [0.1, 0.2, 0.5, 1, 2, 5]   # varied epsilon values
+T = 50                                # number of repeated trials
+a, b = 0, 100                          # bounds for mean
+query_type = "mean"                    # "count" or "me an"
+
+# ------------------------------------------------------
+# UTILITY FUNCTIONS
+# ------------------------------------------------------
+
+def laplace_noise(scale):
+    return np.random.laplace(0, scale)
+
+def compute_true_answer(df, query_type):
+    if query_type == "count":
+        return predicate.sum()
+    elif query_type == "mean":
+        clipped = np.clip(df[attribute], a, b)
+        return clipped.mean()
+
+def sensitivity(df, query_type):
+    n = len(df)
+    if query_type == "count":
+        return 1
+    elif query_type == "mean":
+        return (b - a) / n
+
+# ------------------------------------------------------
+# 2. TRUE ANSWER
+# ------------------------------------------------------
+f_true = compute_true_answer(df, query_type)
+
+# ------------------------------------------------------
+# STORAGE FOR RESULTS
+# ------------------------------------------------------
+results = []
+
+# ------------------------------------------------------
+# 3. EXPERIMENT FOR EACH EPSILON
+# ------------------------------------------------------
+for eps in epsilons:
+
+    Δ = sensitivity(df, query_type)
+    scale = Δ / eps
+
+    noisy_values = []
+
+    for _ in range(T):
+        noise = laplace_noise(scale)
+        noisy_answer = f_true + noise
+
+        # Post-processing
+        if query_type == "mean":
+            noisy_answer = min(max(noisy_answer, a), b)
+        if query_type == "count":
+            noisy_answer = max(0, round(noisy_answer))
+
+        noisy_values.append(noisy_answer)
+
+    noisy_values = np.array(noisy_values)
+
+    mean_noisy = noisy_values.mean()
+    bias = mean_noisy - f_true
+    std = noisy_values.std()
+    rmse = np.sqrt(((noisy_values - f_true) ** 2).mean())
+
+    results.append([eps, f_true, mean_noisy, bias, std, rmse])
+
+# ------------------------------------------------------
+# 4. RESULTS TABLE
+# ------------------------------------------------------
+results_df = pd.DataFrame(results, columns=[
+    "epsilon", "true_value", "mean_noisy", "bias", "std", "rmse"
+])
+
+print("\n=== Differential Privacy Results Table ===")
+print(results_df)
+
+# ------------------------------------------------------
+# 5. PLOT ERROR VS EPSILON
+# ------------------------------------------------------
+plt.figure(figsize=(8,5))
+plt.plot(results_df["epsilon"], results_df["rmse"], marker="o")
+plt.xlabel("Epsilon (ε)")
+plt.ylabel("RMSE")
+plt.title("Error (RMSE) vs Privacy Budget ε")
+plt.grid(True)
+plt.show()

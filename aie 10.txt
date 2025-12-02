@@ -1,0 +1,66 @@
+import numpy as np
+import pandas as pd
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score
+import matplotlib.pyplot as plt
+
+data = load_iris()
+feature_names = data.feature_names
+X = data.data
+y = data.target
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.4, random_state=42, stratify=y
+)
+model = RandomForestClassifier(n_estimators=120, random_state=42)
+model.fit(X_train, y_train)
+print("Model Accuracy:", accuracy_score(y_test, model.predict(X_test)))
+
+#Nidhi Sinha - 202202298
+train_proba = model.predict_proba(X_train)
+test_proba  = model.predict_proba(X_test)
+train_pred = np.argmax(train_proba, axis=1)
+test_pred  = np.argmax(test_proba, axis=1)
+train_confidence = np.max(train_proba, axis=1)
+test_confidence  = np.max(test_proba, axis=1)
+def neg_log_prob(probs, true_labels, eps=1e-12):
+    clipped = np.clip(probs, eps, 1.0 - eps)
+    true_probs = clipped[np.arange(len(true_labels)), true_labels]
+    return -np.log(true_probs)
+train_nll = neg_log_prob(train_proba, y_train)
+test_nll  = neg_log_prob(test_proba, y_test)
+
+df_train = pd.DataFrame(X_train, columns=feature_names)
+df_train['true_label'] = y_train
+df_train['pred_label'] = train_pred
+df_train['confidence'] = train_confidence
+df_train['neg_log_prob'] = train_nll
+df_train['is_member'] = 1
+df_test = pd.DataFrame(X_test, columns=feature_names)
+df_test['true_label'] = y_test
+df_test['pred_label'] = test_pred
+df_test['confidence'] = test_confidence
+df_test['neg_log_prob'] = test_nll
+df_test['is_member'] = 0
+attacked_df = pd.concat([df_train, df_test], ignore_index=True)
+print("\nPrepared attacked dataset (first 8 rows):")
+print(attacked_df.head(8))
+attacked_df.to_csv("attacked_features_iris.csv", index=False)
+print("\nSaved attacked_features_iris.csv")
+
+threshold = 0.90
+predicted_membership = (attacked_df['confidence'] > threshold).astype(int)
+true_membership = attacked_df['is_member'].values
+attack_accuracy = accuracy_score(true_membership, predicted_membership)
+print(f"\nThreshold attack (confidence > {threshold}) accuracy: {attack_accuracy:.4f}")
+
+plt.figure(figsize=(7,5))
+plt.hist(df_train['confidence'], bins=15, alpha=0.6, label="Training Data (Members)")
+plt.hist(df_test['confidence'], bins=15, alpha=0.6, label="Test Data (Non-Members)")
+plt.axvline(threshold, color='red', linestyle='--', label='Attack Threshold')
+plt.xlabel("Prediction Confidence")
+plt.ylabel("Frequency")
+plt.title("Membership Inference Attack using Confidence Scores")
+plt.legend()
+plt.show()

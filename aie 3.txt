@@ -1,0 +1,160 @@
+# Step 1: Import Libraries
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, accuracy_score
+
+# Step 2: Load Dataset
+df = pd.read_csv("/content/sample_data/gender_classification_v7.csv")
+print(" Dataset loaded successfully!")
+print("Shape:", df.shape)
+print("\nColumns:\n", df.columns)
+
+# Step 3: Identify Sensitive Attribute
+print("\nSensitive Attribute chosen: 'gender'")
+
+# Step 4: Data Preprocessing
+print("\nChecking for missing values:")
+print(df.isnull().sum())
+
+df.dropna(inplace=True)
+df.drop_duplicates(inplace=True)
+print("\nCleaned Data Shape:", df.shape)
+
+# Encode categorical columns if any
+encoder = LabelEncoder()
+if df['gender'].dtype == 'object':
+    df['gender'] = encoder.fit_transform(df['gender'])  # Female=0, Male=1
+
+# Step 5: Split Features & Target
+X = df.drop('gender', axis=1)
+y = df['gender']
+
+# Scale features
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+# Step 6: Divide dataset into groups based on sensitive attribute
+df['gender_label'] = df['gender'].map({0: 'Female', 1: 'Male'})
+
+# --------------------------------------------------------------
+# 🧠 FAIRNESS & BIAS DETECTION SECTION
+# --------------------------------------------------------------
+
+print("\n--- Fairness & Bias Detection ---")
+
+# Define a "favorable outcome" based on one numeric feature
+threshold = df['forehead_width_cm'].mean()
+df['favorable_outcome'] = np.where(df['forehead_width_cm'] > threshold, 1, 0)
+
+# Step 7: Calculate proportion of favorable outcomes by group
+group_stats = df.groupby('gender')['favorable_outcome'].mean()
+print("\nAverage favorable outcome rate by gender:")
+print(group_stats)
+
+# Step 8: Compute Fairness Metrics
+p_male = group_stats[1]
+p_female = group_stats[0]
+DPD = abs(p_male - p_female)
+DIR = p_male / p_female if p_female != 0 else np.nan
+EOD = DPD
+
+print("\nFairness Metrics:")
+print(f"Demographic Parity Difference (DPD): {DPD:.3f}")
+print(f"Disparate Impact Ratio (DIR): {DIR:.3f}")
+print(f"Equal Opportunity Difference (EOD): {EOD:.3f}")
+
+# Step 9: Visualization
+plt.figure(figsize=(5,4))
+sns.barplot(x=['Female', 'Male'], y=group_stats.values, palette='coolwarm')
+plt.title("Favorable Outcome Rate by Gender")
+plt.ylabel("Proportion of Favorable Outcomes")
+plt.show()
+
+# Step 10: Bias Detection
+print("\nBias Detection Results:")
+if DPD > 0.1:
+    print("⚠️ Potential Bias Detected: DPD > 0.1 threshold")
+else:
+    print("✅ No major bias detected based on DPD")
+
+if DIR < 0.8 or DIR > 1.25:
+    print("⚠️ Disparate Impact outside fair range (0.8–1.25)")
+else:
+    print("✅ DIR within acceptable fairness range")
+
+# Step 11: Apply Mitigation (Simple Resampling)
+print("\nApplying Simple Resampling to Balance Groups...")
+male_df = df[df['gender'] == 1]
+female_df = df[df['gender'] == 0]
+min_len = min(len(male_df), len(female_df))
+df_balanced = pd.concat([male_df.sample(min_len), female_df.sample(min_len)]).sample(frac=1)
+
+# Step 13: Recompute Fairness After Mitigation
+group_stats_balanced = df_balanced.groupby('gender')['favorable_outcome'].mean()
+p_male_new = group_stats_balanced[1]
+p_female_new = group_stats_balanced[0]
+DPD_new = abs(p_male_new - p_female_new)
+DIR_new = p_male_new / p_female_new if p_female_new != 0 else np.nan
+
+print("\nAfter Mitigation:")
+print(f"Demographic Parity Difference: {DPD_new:.3f}")
+print(f"Disparate Impact Ratio: {DIR_new:.3f}")
+
+# Step 14: Compare Before vs After
+print("\nComparison of Fairness Metrics:")
+comparison = pd.DataFrame({
+    'Metric': ['DPD', 'DIR'],
+    'Before': [DPD, DIR],
+    'After': [DPD_new, DIR_new]
+})
+print(comparison)
+
+# Step 15: Summarize Findings
+print("\n🧾 Summary:")
+if DPD_new < DPD:
+    print("✅ Bias reduced after mitigation.")
+else:
+    print("⚠️ No significant bias change detected.")
+
+# --------------------------------------------------------------
+# 🧠 MODEL TRAINING SECTION
+# --------------------------------------------------------------
+
+# Step 12: Train ML Model
+X_train, X_test, y_train, y_test = train_test_split(X_scaled, y, test_size=0.2, random_state=42)
+
+models = {
+    "Logistic Regression": LogisticRegression(),
+    "Decision Tree": DecisionTreeClassifier(),
+    "Random Forest": RandomForestClassifier()
+}
+
+results = {}
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_test)
+    acc = accuracy_score(y_test, y_pred)
+    results[name] = acc
+    print(f"{name} Accuracy: {acc:.3f}")
+
+best_model = max(results, key=results.get)
+print(f"\nBest Model: {best_model} ({results[best_model]:.3f})")
+
+# Step 13 (continued): Recompute Fairness After Model Prediction (optional)
+# Not required here but could be extended
+
+# Classification Report
+model = models[best_model]
+y_pred_best = model.predict(X_test)
+print("\nClassification Report:\n")
+print(classification_report(y_test, y_pred_best, target_names=['Female', 'Male']))
+
+# Step 16: Final Notes
+print("\n🎯 Gender Classification and Fairness Analysis Completed Successfully!")

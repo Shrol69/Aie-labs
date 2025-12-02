@@ -1,0 +1,142 @@
+
+# Comprehensive Model Fairness Evaluation (Fixed Version)
+
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import LabelEncoder
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, confusion_matrix
+
+# Install AIF360
+!pip install aif360==0.5.0
+
+from aif360.datasets import BinaryLabelDataset
+from aif360.metrics import ClassificationMetric, BinaryLabelDatasetMetric
+from aif360.algorithms.preprocessing import Reweighing
+
+# ============================
+# 1. Load dataset
+# ============================
+
+df = pd.read_csv("adult.csv")
+
+# Clean spaces
+df.columns = df.columns.str.strip()
+df = df.replace(" ?", np.nan)
+df = df.dropna()
+
+# ============================
+# 2. Encode categorical columns
+# ============================
+
+le = LabelEncoder()
+for col in df.columns:
+    if df[col].dtype == "object":
+        df[col] = le.fit_transform(df[col])
+
+# Encode target income
+# '>50K' should become 1, '<=50K' becomes 0 automatically now
+
+# ============================
+# 3. Prepare data for AIF360
+# ============================
+
+# Convert 'sex'  Male=1, Female=0
+# Already encoded by label encoder
+# Check mapping if needed: print(df['sex'].unique())
+
+dataset = BinaryLabelDataset(
+    df=df,
+    label_names=['income'],
+    protected_attribute_names=['sex']
+)
+
+# Train-test split (AIF360 format)
+train, test = dataset.split([0.8], shuffle=True)
+
+# ============================
+# 4. Logistic Regression
+# ============================
+
+X_train = train.features
+y_train = train.labels.ravel()
+
+X_test = test.features
+y_test = test.labels.ravel()
+
+model = LogisticRegression(max_iter=1000)
+model.fit(X_train, y_train)
+
+pred = model.predict(X_test)
+
+# Copy AIF360 test dataset
+test_pred = test.copy()
+test_pred.labels = pred
+
+# ============================
+# 5. Basic performance
+# ============================
+
+print("Accuracy:", accuracy_score(y_test, pred))
+print("Confusion Matrix:\n", confusion_matrix(y_test, pred))
+
+# ============================
+# 6. Fairness Metrics
+# ============================
+
+metric_original = ClassificationMetric(
+    test,
+    test_pred,
+    privileged_groups=[{'sex': 1}],
+    unprivileged_groups=[{'sex': 0}]
+)
+
+print("Demographic Parity Difference:", metric_original.statistical_parity_difference())
+print("Equal Opportunity Difference:", metric_original.equal_opportunity_difference())
+print("Average Odds Difference:", metric_original.average_odds_difference())
+
+bm = BinaryLabelDatasetMetric(
+    test,
+    privileged_groups=[{'sex': 1}],
+    unprivileged_groups=[{'sex': 0}]
+)
+
+print("Disparate Impact:", bm.disparate_impact())
+
+# ============================
+# 7. Bias Mitigation: Reweighing
+# ============================
+
+rw = Reweighing(
+    privileged_groups=[{'sex': 1}],
+    unprivileged_groups=[{'sex': 0}]
+)
+
+train_rw = rw.fit_transform(train)
+
+# Train again with reweighing
+model2 = LogisticRegression(max_iter=1000)
+model2.fit(train_rw.features, train_rw.labels.ravel())
+
+pred2 = model2.predict(X_test)
+
+test_pred2 = test.copy()
+test_pred2.labels = pred2
+
+# ============================
+# 8. Fairness After Mitigation
+# ============================
+
+metric_mitigated = ClassificationMetric(
+    test,
+    test_pred2,
+    privileged_groups=[{'sex': 1}],
+    unprivileged_groups=[{'sex': 0}]
+)
+
+print("\nAfter Fairness Mitigation:")
+print("Demographic Parity Difference:", metric_mitigated.statistical_parity_difference())
+print("Equal Opportunity Difference:", metric_mitigated.equal_opportunity_difference())
+print("Average Odds Difference:", metric_mitigated.average_odds_difference())
+print("Disparate Impact:", bm.disparate_impact())

@@ -1,0 +1,46 @@
+#Nidhi Sinha - 20220802298
+!pip install pandas scikit-learn fairlearn
+
+
+#Nidhi Sinha - 20220802298
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from fairlearn.metrics import MetricFrame, selection_rate, demographic_parity_difference
+# Download Adult dataset from UCI or use sklearn fetcher
+url = "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data"
+col_names = [
+    'age', 'workclass', 'fnlwgt', 'education', 'education-num', 'marital-status',
+    'occupation', 'relationship', 'race', 'sex', 'capital-gain', 'capital-loss',
+    'hours-per-week', 'native-country', 'income'
+]
+data = pd.read_csv(url, names=col_names, na_values=[' ?'], skipinitialspace=True)
+data = data.dropna()
+data['income'] = data['income'].apply(lambda x: 1 if '>50K' in x else 0)
+data['sex'] = data['sex'].apply(lambda x: 1 if x.strip() == 'Male' else 0)  # 1: Male, 0: Female
+
+X = pd.get_dummies(data.drop(['income', 'sex'], axis=1), drop_first=True)
+y = data['income']
+sensitive = data['sex']
+X_train, X_test, y_train, y_test, sensitive_train, sensitive_test = train_test_split(
+    X, y, sensitive, test_size=0.3, random_state=42
+)
+
+model = LogisticRegression(solver='liblinear')
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+
+# Group selection rates
+metric_frame = MetricFrame(
+    metrics={'selection_rate': selection_rate},
+    y_true=y_test,
+    y_pred=y_pred,
+    sensitive_features=sensitive_test
+)
+print("Selection rates by gender:\n", metric_frame.by_group)
+
+# Calculate Demographic Parity Difference
+dp_diff = demographic_parity_difference(
+    y_test, y_pred, sensitive_features=sensitive_test
+)
+print("Demographic Parity Difference:", dp_diff)

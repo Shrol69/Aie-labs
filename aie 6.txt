@@ -1,0 +1,56 @@
+
+# !pip install shap --quiet
+
+import shap
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+
+# -------------------------
+# Load dataset
+# -------------------------
+data = load_breast_cancer()
+X = pd.DataFrame(data.data, columns=data.feature_names)
+y = pd.Series(data.target)
+
+# -------------------------
+# Train-test split
+# -------------------------
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+# -------------------------
+# Train RandomForest model
+# -------------------------
+model = RandomForestClassifier(n_estimators=200, random_state=42)
+model.fit(X_train, y_train)
+
+# -------------------------
+# Create SHAP explainer
+# -------------------------
+explainer = shap.TreeExplainer(model)
+
+# NEW API: returns single Explanation object
+shap_values = explainer(X_train)
+
+# -------------------------
+# Fix plot orientation & size
+# -------------------------
+plt.rcParams['figure.figsize'] = (16, 9)
+plt.rcParams['figure.dpi'] = 150
+
+# -------------------------
+# SHAP Summary Plot (Global)
+# -------------------------
+print("Generating SHAP summary plot...")
+shap.summary_plot(shap_values.values, X_train, feature_names=X.columns)
+
+# -------------------------
+# SHAP Bar Plot (Mean absolute SHAP values)
+# -------------------------
+print("Generating SHAP bar plot...")
+shap.summary_plot(shap_values.values, X_train, feature_names=X.columns, plot_type="bar")

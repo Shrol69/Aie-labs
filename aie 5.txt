@@ -1,0 +1,73 @@
+
+
+# Local Interpretability and Explanation of Model Predictions Using LIME
+!pip install lime --quiet
+import numpy as np
+import pandas as pd
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score
+import lime
+import lime.lime_tabular
+
+# Load dataset (Iris)
+iris = load_iris()
+X = iris.data
+y = iris.target
+feature_names = iris.feature_names
+class_names = iris.target_names
+
+# Convert to DataFrame for clarity
+df = pd.DataFrame(X, columns=feature_names)
+df['target'] = y
+
+print("Dataset preview:")
+print(df.head())
+
+# Train-test split
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# Scaling
+scaler = StandardScaler()
+X_train = scaler.fit_transform(X_train)
+X_test = scaler.transform(X_test)
+
+# Model
+model = RandomForestClassifier(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+
+# Accuracy
+y_pred = model.predict(X_test)
+print("Model Accuracy:", accuracy_score(y_test, y_pred))
+
+# LIME Explainer
+explainer = lime.lime_tabular.LimeTabularExplainer(
+    training_data=X_train,
+    feature_names=feature_names,
+    class_names=class_names,
+    mode='classification'
+)
+
+# Pick a sample to explain
+sample_idx = 5
+sample = X_test[sample_idx].reshape(1, -1)
+
+print("\nTrue Label:", iris.target_names[y_test[sample_idx]])
+print("Predicted Label:", iris.target_names[model.predict(sample)[0]])
+
+# Generate explanation
+exp = explainer.explain_instance(
+    data_row=X_test[sample_idx],
+    predict_fn=model.predict_proba,
+    num_features=4
+)
+
+# Display explanation
+exp.show_in_notebook()
+# Or save as HTML
+exp.save_to_file('lime_explanation_sample.html')
+print("\nExplanation saved as 'lime_explanation_sample.html'")
